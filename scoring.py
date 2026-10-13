@@ -159,19 +159,13 @@ def band(total: int) -> dict:
 
 def score_supplier(company: dict | None, quote: dict, sic_fit: str,
                    price_range: dict | None, today: date) -> dict:
-    company = company or {}
-    registered = company.get("company_name") if company.get("found") else None
-    signals = [
-        ("Status & age", score_status_age(company, today)),
-        ("Filing health", score_filing(company)),
-        ("Business match", score_business_match(sic_fit, company.get("sic_codes"))),
-        ("Price sanity", score_price(quote.get("price"), price_range)),
-        ("Payment terms", score_payment_terms(quote.get("payment_terms"))),
-        ("Contact consistency", score_contact(quote.get("email"), quote.get("payee_name"), registered)),
-    ]
-    total = sum(s["points"] for _, s in signals)
+    """Legacy shape kept for compatibility; scoring now runs on trust_engine."""
+    import trust_engine  # lazy: trust_engine imports this module
+
+    p = trust_engine.evaluate_supplier(company, quote, sic_fit, price_range, today)
     return {
-        "total": total,
-        **band(total),
-        "signals": [{"signal": name, **s} for name, s in signals],
+        "total": p["score"],
+        **band(p["score"]),
+        "signals": [{"signal": s["name"], "points": s["points"], "max": s["max"], "reason": s["reason"]}
+                    for s in p["signals"]],
     }

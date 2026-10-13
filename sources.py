@@ -31,9 +31,12 @@ def _not_found(name: str, source: str, error: str = "") -> dict:
 
 def _fixture_lookup(name: str, today: date) -> dict | None:
     key = name.strip().lower()
-    for s in load_fixtures()["suppliers"]:
-        if key in (s["quote"]["name"].lower(), s["company"]["company_name"].lower()):
-            return _fixture_company(s["company"], today)
+    fx = load_fixtures()
+    entries = [(s["quote"]["name"], s["company"]) for s in fx["suppliers"]]
+    entries += [(b["order"]["name"], b["company"]) for b in fx.get("business_buyers", [])]
+    for display, company in entries:
+        if key in (display.lower(), company["company_name"].lower()):
+            return _fixture_company(company, today)
     return None
 
 
@@ -61,6 +64,7 @@ def _live_lookup(name: str, api_key: str) -> dict:
         "has_insolvency_history": bool(d.get("has_insolvency_history")),
         "sic_codes": d.get("sic_codes") or [],
         "previous_company_names": [x.get("name") for x in d.get("previous_company_names") or []],
+        "last_accounts_type": ((d.get("accounts") or {}).get("last_accounts") or {}).get("type"),
     }
 
 

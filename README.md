@@ -1,55 +1,82 @@
-# SupplierCheck
+# TrustPass
 
-**Check a supplier before you pay them.**
+**Trust checks for both sides of an order.** It started as SupplierCheck.
 
-Purchase scams and fake suppliers are the most common form of APP fraud in the UK, and small businesses don't have a fraud team. SupplierCheck gives each supplier quote a transparent 0-100 **Trust Score**, explains every point, recommends which supplier to buy from, and tells you how to pay safely.
+Before money or goods move, every party in an order can be checked, or can prove their own reliability. Scores are rule-based (0-100), and every point is shown with its reason and source.
+
+| Flow | Who is checked | Outcome |
+|---|---|---|
+| Check a supplier | A supplier quoting you for equipment | Recommendation and a "protect yourself" action |
+| Check a business buyer | A business asking to pre-order or pay later | Recommended terms, from 30-day credit to prepayment only |
+| Consumer pre-order | A person ordering food ahead | Vendor action, based on a verified phone, a refundable hold and pickup record. **No credit check.** |
+| Trust Pass | Any business buyer or consumer | A shareable pass (`TP-XXXX`, `?pass=ID`). The vendor records the outcome and the score updates live. |
 
 ## Run
 
 ```powershell
 pip install -r requirements.txt
-streamlit run app.py
+.\.venv\Scripts\streamlit.exe run app.py
+pytest -q
 ```
 
-In the app, click **Load demo quotes** and then **Check suppliers**. You'll see Northgate in green, ChillPro in amber and FrostDeal in red.
+Every page has a **Load demo** button with fictional data. No API keys are needed. Optional `.env` keys:
 
-Optional settings in `.env` (the app works without any of them):
+- `CH_API_KEY`: live Companies House lookups
+- `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`: supplier quote extraction and explanations
+- `STRIPE_SECRET_KEY`: real Stripe test-mode holds. Without it, holds are labelled "simulated hold".
+- `TRUSTPASS_BASE_URL`: base of the pass links and QR codes (default `http://localhost:8501`)
 
-```
-CH_API_KEY=          # Companies House REST API key (free). Blank = demo data only
-ANTHROPIC_API_KEY=   # enables quote extraction, SIC fit and plain-English explanations
-ANTHROPIC_MODEL=claude-sonnet-5-5
-```
+## Architecture
 
-Tests: `pytest -q`
+- `trust_engine.py`: one shared model.
+  - Signal = `{name, points, max, reason, source}`.
+  - Profile = `{role, signals, score, band, outcome}`.
+  - Role configs hold the signals, maxima and outcome tiers.
+- `scoring.py`: the original supplier rules. `trust_engine` reuses them unchanged.
+- `sources.py`: Companies House client. Fictional fixture names never go live.
+- `store.py`: `data/history.json` holds platform history, passes and disputes. It is seeded from `fixtures.json` on first run; delete it to reset the demo.
+- `holds.py`: refundable card hold, via Stripe (manual capture) or simulated.
+- `llm.py`: Claude for supplier quote extraction and explanations only. It never scores.
+- `app.py` is the home page. The flows live in `pages/`, and `ui.py` holds the shared components.
 
-## How it works
+## Rules
 
-| File | Role |
-|---|---|
-| `scoring.py` | Pure deterministic rules. **The score is never produced by the LLM.** |
-| `sources.py` | Companies House search, then a company profile lookup (5s timeout). Falls back to `fixtures.json`. |
-| `llm.py` | Claude calls with JSON-schema output. Each one has a hard-coded fallback. |
-| `app.py` | Streamlit UI |
-
-### Trust Score (100 points)
+**Business buyer** (100 points):
 
 | Signal | Max | Rule |
 |---|---|---|
-| Status & age | 25 | Dissolved, liquidation or administration: 0. Under 3 months: 5. Under 2 years: 15. Older: 25. |
-| Filing health | 20 | Lose 10 per overdue item (accounts, confirmation statement). Any insolvency history: 0. |
-| Business match | 10 | SIC codes fit the item: 10. Unclear: 5. No fit: 0. |
-| Price sanity | 20 | Within range or less than 20% below: 20. 20-40% below: 10. More than 40% below: 0 ("too good to be true"). |
-| Payment terms | 15 | Card, deposit or pay on delivery: 15. Invoice or net terms: 10. Full payment up front: 0. Urgency language: minus 5. |
-| Contact consistency | 10 | Company email domain: 5. Payee name matches the registered name: 5. |
+| Status & age | 25 | Same rules as for suppliers |
+| Filing health | 20 | Same rules as for suppliers |
+| Order size vs business | 20 | Dormant accounts: 0. Under 1 year old and ordering over £5k: 5. Accounts type unknown: 10. Otherwise: 20. |
+| Platform track record | 20 | No history: 10. Otherwise 2 per completed order (cap 20), minus 5 per late payment and 10 per no-show. |
+| Commitment | 15 | Card pre-authorisation or a deposit of 30% or more: 15. Smaller deposit: 8. None: 0. |
 
-Bands: **70 and above** is green (Low risk). **40-69** is amber (Check before paying). **Under 40** is red (High risk).
+Terms by score:
 
-### Notes
+| Score | Terms |
+|---|---|
+| 75+ | Offer standard 30-day terms |
+| 50-74 | Accept with 30% deposit |
+| 30-49 | Accept with 50% deposit or card pre-authorisation |
+| Under 30 | Prepayment only |
 
-- The demo suppliers are **fictional**. Their names always resolve to fixture data and are never looked up live, and the app marks them with a "demo data" badge. Any other name goes to live Companies House when `CH_API_KEY` is set.
-- Fixture incorporation dates are stored as "days ago", so FrostDeal is always 4 weeks old and ChillPro about 18 months old.
-- Known items (fridge, freezer, fan, coffee machine, oven) use a curated UK price table. Other items use a Claude estimate, or no price check if Claude isn't available.
-- If Claude isn't available, explanations fall back to templates built from the score breakdown. If Claude's recommendation doesn't name the top-scoring supplier, the template is used instead.
+**Consumer** (100 points). The engine reads only `phone_verified`, `hold`, `order_value` and `events`, and never credit, income or bank data.
 
-Uses public Companies House data only. Advisory: never blocks a payment. Does not store bank details.
+| Signal | Max | Rule |
+|---|---|---|
+| Verified contact | 20 | Phone verified by a one-time code (simulated) |
+| Card hold | 35 | Refundable hold of £10 or 20% of the order, whichever is higher |
+| Pickup record | 35 | 15, plus 5 per pickup, minus 15 per no-show in the last 90 days. Older no-shows are ignored. |
+| Order fit | 10 | Order at or below 3x the average past order: 10. No history: 5. |
+
+Vendor action by score:
+
+| Score | Action |
+|---|---|
+| 70+ | Accept: start preparing before arrival |
+| 40-69 | Accept: prepare on arrival or take the hold |
+| Under 40 | Ask to prepay |
+
+Consumer passes require explicit consent. Passes expire after 24 hours for consumers and 7 days for businesses. Every pass has a dispute link.
+
+Public Companies House data for businesses. No credit checks on individuals. Advisory only: never blocks a payment. Every point is explained.

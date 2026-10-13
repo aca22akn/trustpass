@@ -178,13 +178,17 @@ EXPLAIN_SCHEMA = {
 }
 
 
+def _sig_name(s: dict) -> str:
+    return s.get("name") or s.get("signal", "")
+
+
 def _weakest(signals: list) -> list:
     lost = [s for s in signals if s["points"] < s["max"]]
     return sorted(lost, key=lambda s: s["points"] / s["max"])
 
 
 def _fallback_action(signals: list) -> str:
-    by = {s["signal"]: s for s in signals}
+    by = {_sig_name(s): s for s in signals}
     if by["Payment terms"]["points"] < 15:
         return ("Pay by card or a part deposit with the balance on delivery. Never send 100% "
                 "by bank transfer up front.")
@@ -203,7 +207,7 @@ def _fallback_summary(name: str, r: dict) -> str:
     first = f"{name} scores {r['total']}/100 ({r['label']})."
     if not weak:
         return first + " Every check passed."
-    return first + f" Biggest concern: {weak[0]['signal'].lower()} ({weak[0]['reason']})."
+    return first + f" Biggest concern: {_sig_name(weak[0]).lower()} ({weak[0]['reason']})."
 
 
 def _fallback_recommendation(results: list) -> str:
