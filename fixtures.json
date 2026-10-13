@@ -1,0 +1,67 @@
+{
+  "_note": "FICTIONAL demo suppliers. Not real companies. Incorporation dates are stored as days-ago so the demo is stable on any date.",
+  "item": "Commercial fridge",
+  "business_name": "Mama's Kitchen (Borough Market stall)",
+  "suppliers": [
+    {
+      "company": {
+        "company_name": "NORTHGATE CATERING EQUIPMENT LTD",
+        "company_number": "DEMO0001",
+        "company_status": "active",
+        "incorporated_days_ago": 3200,
+        "accounts_overdue": false,
+        "confirmation_overdue": false,
+        "has_insolvency_history": false,
+        "sic_codes": ["46690", "47540"],
+        "previous_company_names": []
+      },
+      "quote": {
+        "name": "Northgate Catering Equipment Ltd",
+        "price": 1450,
+        "payment_terms": "card or 30% deposit, balance on delivery",
+        "email": "sales@northgatecatering.co.uk",
+        "payee_name": "Northgate Catering Equipment Ltd"
+      }
+    },
+    {
+      "company": {
+        "company_name": "CHILLPRO DIRECT LTD",
+        "company_number": "DEMO0002",
+        "company_status": "active",
+        "incorporated_days_ago": 550,
+        "accounts_overdue": false,
+        "confirmation_overdue": true,
+        "has_insolvency_history": false,
+        "sic_codes": ["47190"],
+        "previous_company_names": []
+      },
+      "quote": {
+        "name": "ChillPro Direct Ltd",
+        "price": 1250,
+        "payment_terms": "full payment by invoice before dispatch",
+        "email": "orders@chillprodirect.co.uk",
+        "payee_name": "ChillPro Direct Ltd"
+      }
+    },
+    {
+      "company": {
+        "company_name": "FROSTDEAL UK LTD",
+        "company_number": "DEMO0003",
+        "company_status": "active",
+        "incorporated_days_ago": 28,
+        "accounts_overdue": false,
+        "confirmation_overdue": false,
+        "has_insolvency_history": false,
+        "sic_codes": ["82990"],
+        "previous_company_names": []
+      },
+      "quote": {
+        "name": "FrostDeal UK Ltd",
+        "price": 790,
+        "payment_terms": "100% bank transfer today to secure stock",
+        "email": "frostdeal.orders@gmail.com",
+        "payee_name": "J. Marsh"
+      }
+    }
+  ]
+}
