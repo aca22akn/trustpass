@@ -10,17 +10,17 @@ Small food businesses lose money in three common ways. Customers pre-order food 
 
 **Check a business buyer.** A vendor enters a business that wants to pre-order or pay later, plus the order value, the deposit offered and whether card pre-authorisation is offered. The page looks the company up on Companies House, adds its TrustPass order history, and recommends terms, from standard 30-day terms down to prepayment only.
 
-**Consumer pre-order.** A customer ordering ahead proves they will pay and pick up. They verify their phone with a one-time code (simulated: the code is shown on screen) and place a small refundable card hold. Their pickup history adds to the score. There is no credit check. With consent, they create a Trust Pass: a short ID such as `TP-7K3Q`, a link and a QR code to read out or send to the vendor.
+**Consumer pre-order.** A customer ordering ahead proves they will pay and pick up. They verify their phone with a one-time code (simulated: the code is shown on screen) and place a small refundable card hold. Their pickup history adds to the score. There is no credit check. With consent, they create a Trust Pass: a short ID such as `TP-7K3Q`, plus a link and a QR code to send to the vendor.
 
-**Trust Pass viewer.** The vendor opens a pass by ID or at `/Trust_Pass?pass=ID`. It shows:
+**Trust Pass viewer.** The vendor opens the pass link or QR code. The short ID on its own works only in the browser session that created the pass. The viewer shows:
 - the score, band and signal breakdown;
 - the recommended action or terms;
 - an expiry time;
 - a note on what the pass does not include.
 
-After the order, the vendor clicks "Picked up and paid" or "No-show". The click is added to that customer's history, and the score recalculates on screen. That history carries to their next order with any vendor. Every pass has a dispute form, which logs the dispute and marks it "under review".
+After the order, the vendor clicks "Picked up and paid" or "No-show". The click is added to that customer's history, and the score recalculates on screen. That history carries to their next order. Every pass has a dispute form, which logs the dispute and marks it "under review".
 
-Every page has a "Load demo" button that fills in fictional data, marked with a "demo data" badge.
+Each of the three flows has a "Load demo" button that fills in fictional data, marked with a "demo data" badge. Without a Companies House key, every page says it is showing sample data, and only the fictional demo companies can be scored.
 
 ## How scoring works
 
@@ -50,7 +50,7 @@ Bands:
 | 40-69 | Amber: Check before paying |
 | Under 40 | Red: High risk |
 
-Known items (fridge, freezer, fan, coffee machine, oven) use a fixed UK price table. Claude estimates prices for other items.
+Known items (fridge, freezer, fan, coffee machine, oven) use a fixed UK price table. Claude estimates prices for other items if an API key is set; otherwise the signal scores a neutral 10.
 
 ### Business buyer (100)
 
@@ -93,7 +93,8 @@ Vendor action:
 ## Run
 
 ```powershell
-pip install -r requirements.txt
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
 .\.venv\Scripts\streamlit.exe run app.py
 ```
 
@@ -101,13 +102,25 @@ No API keys are needed. Optional settings in `.env`:
 
 | Variable | Effect when set |
 |---|---|
-| `CH_API_KEY` | Live Companies House lookups. Fictional demo names always use fixture data. |
-| `ANTHROPIC_API_KEY` | Claude quote extraction, SIC fit and summaries. `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`. |
-| `STRIPE_SECRET_KEY` | Card holds use a Stripe test-mode PaymentIntent with manual capture. Without it, holds are labelled "simulated hold". |
-| `TRUSTPASS_BASE_URL` | Base address for pass links and QR codes. Default `http://localhost:8501`. |
-| `TRUSTPASS_DATA_DIR` | Folder for `history.json`. Default `data/`. |
+| `CH_API_KEY` | Live Companies House lookups. Fictional demo names always use fixture data. Without it, other companies are not scored. |
+| `ANTHROPIC_API_KEY` | Claude quote extraction, SIC fit and summaries. `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`. Limited to 100 calls a day across all visitors, then the fixed fallbacks take over. |
+| `STRIPE_SECRET_KEY` | Card holds use a Stripe test-mode PaymentIntent with manual capture. Only `sk_test_` and `rk_test_` keys are used. Without one, holds are labelled "simulated hold". |
+| `TRUSTPASS_BASE_URL` | Base address for pass links and QR codes. Default: the address the app is open at. |
+| `TRUSTPASS_DATA_DIR` | Folder for the history files. Default `data/`. |
 
-Run the tests with `pytest -q`.
+Run the tests with `.\.venv\Scripts\python.exe -m pytest -q`.
+
+## Deploy
+
+On Streamlit Community Cloud:
+
+| Setting | Value |
+|---|---|
+| Main file path | `app.py` |
+| Python version (Advanced settings) | 3.12 |
+| Secrets (Advanced settings) | All optional: `CH_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `STRIPE_SECRET_KEY` (test key only), `TRUSTPASS_BASE_URL` |
+
+Enter secrets as top-level TOML, for example `CH_API_KEY = "..."`, not under a `[section]`: the app reads them as environment variables. With no secrets the app runs on sample data. If you set `ANTHROPIC_API_KEY`, also set a spend limit on it in the Claude Console, because a restart resets the daily call count. Storage is temporary, so passes and history are lost when the app restarts.
 
 ## Project layout
 
@@ -118,7 +131,7 @@ Run the tests with `pytest -q`.
 | `trust_engine.py` | Shared signal and profile model, role configs, and the business buyer and consumer rules |
 | `scoring.py` | Supplier rules |
 | `sources.py` | Companies House client with fixture fallback |
-| `store.py` | JSON store for history, passes and disputes |
+| `store.py` | JSON store for history, passes and disputes, one file per visitor |
 | `holds.py` | Stripe or simulated card hold |
 | `llm.py` | Claude calls with fallbacks |
 | `ui.py` | Shared page components and footer |
@@ -127,8 +140,9 @@ Run the tests with `pytest -q`.
 
 ## Data and privacy
 
-- `data/history.json` holds order outcomes, passes and disputes. It is created from the fixtures on first run; delete it to reset the demo.
-- Consumer history is stored under a hash of the phone number, not the number itself.
+- Each browser session has its own `data/history-<id>.json` with its order outcomes, passes and disputes, so visitors don't see each other's data. It starts from the fixtures. Reload the page to start again. Files unused for 8 days are deleted when a new one is created.
+- A pass link contains that ID, so anyone with the link can open the pass and record an outcome.
+- Consumer history is stored under a hash of the phone number, not the number itself. The hash is unsalted, so use made-up details on a public demo.
 - No card or bank details are stored.
 - A consumer pass can't be created until the customer ticks "Share my pickup record and hold status with this vendor."
 - Consumer passes expire after 24 hours, business passes after 7 days.
@@ -137,7 +151,7 @@ Run the tests with `pytest -q`.
 
 - Phone verification is simulated: the code is shown on screen instead of being sent by SMS.
 - Holds are simulated unless a Stripe test key is set.
-- The JSON store is for single-user demos. It has no locking or user accounts.
+- The JSON store is for demos. It has no locking or user accounts, so history is not shared between vendors.
 - Disputes are logged but not reviewed by anyone.
 
 Public Companies House data for businesses. No credit checks on individuals. Advisory only: never blocks a payment. Every point is explained.
