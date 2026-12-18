@@ -7,7 +7,7 @@ import streamlit as st
 
 import ui
 
-ui.setup("Trust Pass · TrustPass")
+ui.setup("Trust Pass · TrustPass", link=st.query_params.get("v"))
 
 import sources  # noqa: E402
 import store  # noqa: E402
@@ -18,17 +18,18 @@ st.title("Trust Pass")
 pid = (st.query_params.get("pass") or "").strip().upper()
 entered = st.text_input("Pass ID", value=pid, placeholder="TP-XXXX").strip().upper()
 if entered and entered != pid:
-    st.query_params["pass"] = entered
-    pid = entered
+    st.query_params.from_dict({"pass": entered})  # a typed ID is looked up in this session, not the link's
+    st.rerun()
 
 if not pid:
-    st.info("Enter a pass ID the customer read out, or open a pass link (…/Trust_Pass?pass=TP-XXXX).")
+    st.info("Open the pass link or QR code the customer sent, or enter an ID created in this browser session.")
     ui.footer()
     st.stop()
 
 p = store.get_pass(pid)
 if not p:
-    st.error(f"No Trust Pass found with ID {pid}.")
+    st.error(f"No Trust Pass found with ID {pid}. An ID works in the browser session that created "
+             "it. From anywhere else, open the full link or QR code.")
     ui.footer()
     st.stop()
 

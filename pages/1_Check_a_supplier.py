@@ -62,12 +62,16 @@ def run_checks(item: str, quotes: list[dict]) -> dict:
     today = date.today()
     with ThreadPoolExecutor(max_workers=6) as pool:
         companies = list(pool.map(lambda q: sources.lookup_company(q["name"], today), quotes))
-        fits = list(pool.map(lambda c: llm.sic_fit(item, c.get("sic_codes") or []), companies))
-    prange = llm.price_range(item)
+        # A lookup that never happened says nothing about the company, so don't score it.
+        unchecked = [(q["name"], c["error"]) for q, c in zip(quotes, companies) if c.get("error")]
+        checked = [(q, c) for q, c in zip(quotes, companies) if not c.get("error")]
+        fits = list(pool.map(lambda qc: llm.sic_fit(item, qc[1].get("sic_codes") or []), checked))
+    prange = llm.price_range(item) if checked else None
     results = [{"name": q["name"], "company": c, "quote": q,
                 "result": trust_engine.evaluate_supplier(c, q, fit, prange, today)}
-               for q, c, fit in zip(quotes, companies, fits)]
-    return {"results": results, "price_range": prange, "explain": llm.explain(results)}
+               for (q, c), fit in zip(checked, fits)]
+    return {"results": results, "unchecked": unchecked, "price_range": prange,
+            "explain": llm.explain(results)}
 
 
 _init_state()
@@ -120,6 +124,11 @@ if st.button("Check suppliers", type="primary", width="stretch"):
 out = st.session_state.get("s_results")
 if out:
     st.divider()
+    for name, error in out["unchecked"]:
+        st.warning(f"{name} was not scored. {error}")
+    if not out["results"]:
+        ui.footer()
+        st.stop()
     pr = out["price_range"]
     if pr:
         st.caption(f"Typical UK price for '{st.session_state['s_item']}': "
@@ -131,8 +140,6 @@ if out:
         num = f" · {comp['company_number']}" if comp.get("company_number") else ""
         with col:
             ui.score_card(r["name"], prof, reg + num, ui.source_badge(comp))
-            if comp.get("error"):
-                st.caption(f"Note: {comp['error']}")
             ui.signal_table(prof)
             if ex.get("summary"):
                 st.write(ex["summary"])

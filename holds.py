@@ -1,4 +1,4 @@
-"""Refundable card hold: Stripe test mode if STRIPE_SECRET_KEY is set, otherwise simulated."""
+"""Refundable card hold: Stripe test mode if STRIPE_SECRET_KEY is a test key, otherwise simulated."""
 from __future__ import annotations
 
 import os
@@ -8,7 +8,9 @@ import secrets
 def place_hold(amount_gbp: float) -> dict:
     """Returns {placed, amount, mode, ref, note}. Never raises."""
     key = os.getenv("STRIPE_SECRET_KEY", "").strip()
-    if key:
+    if key and not key.startswith(("sk_test_", "rk_test_")):
+        note = "Not a Stripe test-mode key, so it was not used; simulated instead"
+    elif key:
         try:
             import stripe
 

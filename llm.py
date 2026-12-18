@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from datetime import date
 
 try:
     import anthropic
@@ -13,6 +15,11 @@ except ImportError:  # app must still run without the SDK
     anthropic = None
 
 TIMEOUT_S = 25
+MAX_PROMPT_CHARS = 15000
+# shortcut: counted in memory, so a restart resets it; keep a spend limit on the API key too.
+DAILY_CALL_LIMIT = 100
+_usage = {"day": None, "calls": 0}
+_usage_lock = threading.Lock()
 
 # Curated typical UK prices (new, commercial grade). Checked before any LLM call
 # so demo results are deterministic.
@@ -32,12 +39,24 @@ def _model() -> str:
 
 
 def llm_available() -> bool:
-    return anthropic is not None and bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
+    return (anthropic is not None and bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
+            and not (_usage["day"] == date.today() and _usage["calls"] >= DAILY_CALL_LIMIT))
+
+
+def _take_call() -> bool:
+    """Count one call against the daily limit shared by all visitors. False if none are left."""
+    with _usage_lock:
+        if _usage["day"] != date.today():
+            _usage.update(day=date.today(), calls=0)
+        if _usage["calls"] >= DAILY_CALL_LIMIT:
+            return False
+        _usage["calls"] += 1
+        return True
 
 
 def _call_json(prompt: str, schema: dict, max_tokens: int = 2000) -> dict | None:
     """One structured-output call. Returns parsed JSON or None on any failure."""
-    if not llm_available():
+    if not llm_available() or not _take_call():
         return None
     try:
         client = anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=1)
@@ -45,7 +64,7 @@ def _call_json(prompt: str, schema: dict, max_tokens: int = 2000) -> dict | None
             model=_model(),
             max_tokens=max_tokens,
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
-            messages=[{"role": "user", "content": prompt}],
+            messages=[{"role": "user", "content": prompt[:MAX_PROMPT_CHARS]}],
         )
         if resp.stop_reason in ("refusal", "max_tokens"):
             return None

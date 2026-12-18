@@ -79,6 +79,7 @@ with st.sidebar:
 
 st.title("Consumer pre-order")
 st.markdown("**Ordering ahead? Prove you'll pay and pick up, with no credit check.**")
+st.caption("This is a demo: use made-up details, not your real name or number.")
 
 left, right = st.columns([3, 2])
 with left:
@@ -138,11 +139,11 @@ if pid := st.session_state.get("c_pass"):
     st.divider()
     q1, q2 = st.columns([2, 1])
     with q1:
-        st.markdown("**Read this code to the restaurant or send the link.**")
+        st.markdown("**Send the link or QR code to the restaurant.**")
         st.markdown(f'<div class="tp-passid">{pid}</div>', unsafe_allow_html=True)
         st.code(url, language=None)
         st.caption("Valid for 24 hours.")
-        st.markdown(f"🔎 [Open pass {pid}](Trust_Pass?pass={pid})")
+        st.markdown(f"🔎 [Open pass {pid}]({ui.pass_path(pid)})")
     with q2:
         st.image(buf.getvalue(), caption=pid, width=220)
 

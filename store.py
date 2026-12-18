@@ -1,7 +1,8 @@
 """JSON-file store for TrustPass platform history, passes and disputes.
 
-File: data/history.json (override the folder with TRUSTPASS_DATA_DIR). Seeded from
-fixtures.json on first run. Stores outcomes and pass inputs only: no bank or card details.
+One file per visitor: data/history-<visitor>.json (override the folder with
+TRUSTPASS_DATA_DIR). Seeded from fixtures.json. Stores outcomes and pass inputs only: no bank
+or card details.
 """
 from __future__ import annotations
 
@@ -13,15 +14,29 @@ import secrets
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import streamlit as st
+
 import sources
 import trust_engine
 
 PASS_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
+KEEP_DAYS = 8  # longer than the longest pass
+
+
+def visitor() -> str:
+    """Whose file to use: the pass link being viewed, else this browser session's own."""
+    return (st.session_state.get("tp_link")
+            or st.session_state.setdefault("tp_visitor", secrets.token_hex(16)))
+
+
+def link_visitor(token: str | None) -> str | None:
+    """Visitor token from a pass link. Checked because it becomes part of a file name."""
+    return token if re.fullmatch(r"[0-9a-f]{32}", token or "") else None
 
 
 def _path() -> Path:
     base = os.getenv("TRUSTPASS_DATA_DIR", "").strip() or Path(__file__).with_name("data")
-    return Path(base) / "history.json"
+    return Path(base) / f"history-{visitor()}.json"
 
 
 def _now() -> datetime:
@@ -65,9 +80,7 @@ def _seed() -> dict:
 def load() -> dict:
     path = _path()
     if not path.exists():
-        data = _seed()
-        save(data)
-        return data
+        return _seed()
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -77,9 +90,21 @@ def load() -> dict:
 def save(data: dict) -> None:
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        _delete_old(path.parent)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     tmp.replace(path)
+
+
+def _delete_old(folder: Path) -> None:
+    cutoff = (datetime.now() - timedelta(days=KEEP_DAYS)).timestamp()
+    for f in folder.glob("history-*.json"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:  # another visitor's request deleted it first
+            pass
 
 
 def reset() -> None:

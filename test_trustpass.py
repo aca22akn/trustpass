@@ -3,12 +3,17 @@ from pathlib import Path
 
 import pytest
 
+import holds
+import llm
 import sources
 import store
 import trust_engine
+import ui
 
 TODAY = date.today()
 FX = sources.load_fixtures()
+VISITOR = "a" * 32
+REAL_VISITOR = store.visitor
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +21,9 @@ def tmp_store(tmp_path, monkeypatch):
     monkeypatch.setenv("TRUSTPASS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CH_API_KEY", "")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("TRUSTPASS_BASE_URL", "")
+    monkeypatch.setattr(store, "visitor", lambda: VISITOR)
     return tmp_path
 
 
@@ -175,3 +183,116 @@ def test_viewer_no_show_button_lowers_score_live():
     after = store.pass_profile(store.get_pass(pid))["score"]
     assert after < before
     assert any(f">{after}<" in m.value for m in at.markdown)
+
+
+# --- public deployment: no keys, many visitors ---------------------------------------
+def _app(page, **query):
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(Path(__file__).parent / page), default_timeout=30)
+    for k, v in query.items():
+        at.query_params[k] = v
+    at.run()
+    assert not at.exception
+    return at
+
+
+def _click(at, label):
+    next(b for b in at.button if label in b.label).click().run()
+    assert not at.exception
+
+
+def test_every_page_runs_without_keys_and_is_labelled_sample_data():
+    for page in ["app.py", *sorted(str(p.relative_to(Path(__file__).parent))
+                                   for p in Path(__file__).with_name("pages").glob("*.py"))]:
+        assert any("Sample data" in i.value for i in _app(page).info), page
+
+
+def test_supplier_demo_is_scored_but_unknown_company_is_not():
+    at = _app("pages/1_Check_a_supplier.py")
+    _click(at, "Load demo")
+    _click(at, "Check suppliers")
+    assert sum("tp-score" in m.value and "demo data" in m.value for m in at.markdown) == 3
+    for i, name in enumerate(["Some Real Trader Ltd", "", ""]):
+        at.text_input(key=f"s_name_{i}").set_value(name)
+    _click(at, "Check suppliers")
+    assert "was not scored" in at.warning[0].value
+    assert not any('class="tp-score"' in m.value for m in at.markdown)
+
+
+def test_business_unknown_company_is_not_scored():
+    at = _app("pages/2_Check_a_business_buyer.py")
+    at.text_input(key="b_name").set_value("Some Real Trader Ltd")
+    _click(at, "Check business")
+    assert "was not scored" in at.warning[0].value
+    assert not any('class="tp-score"' in m.value for m in at.markdown)
+
+
+def test_visitors_are_isolated_but_pass_link_works(monkeypatch):
+    monkeypatch.setattr(store, "visitor", REAL_VISITOR)
+    at = _app("pages/3_Consumer_pre_order.py")
+    _click(at, "Load demo")
+    at.checkbox(key="c_consent").check().run()
+    _click(at, "Create Trust Pass")
+    pid, owner = at.session_state["c_pass"], at.session_state["tp_visitor"]
+
+    assert "No Trust Pass found" in _app("pages/4_Trust_Pass.py", **{"pass": pid}).error[0].value
+    assert "No Trust Pass found" in _app("pages/4_Trust_Pass.py", **{"pass": pid, "v": "../x"}).error[0].value
+    vendor = _app("pages/4_Trust_Pass.py", **{"pass": pid, "v": owner})
+    assert any(pid in m.value for m in vendor.markdown)
+    _click(vendor, "No-show")
+    assert "Recorded: no-show" in vendor.success[0].value
+    # A link token is honoured by the viewer only, so nobody can be steered into another store.
+    assert _app("pages/3_Consumer_pre_order.py", v=owner).session_state["tp_link"] is None
+
+
+def test_old_visitor_files_are_deleted(tmp_path):
+    import os
+    old = tmp_path / "history-old.json"
+    old.write_text("{}")
+    os.utime(old, (0, 0))
+    _priya_pass()
+    assert [f.name for f in tmp_path.iterdir()] == [f"history-{VISITOR}.json"]
+
+
+def test_pass_url_uses_base_url(monkeypatch):
+    monkeypatch.setenv("TRUSTPASS_BASE_URL", "https://example.test/")
+    assert ui.pass_url("TP-ABCD") == f"https://example.test/Trust_Pass?pass=TP-ABCD&v={VISITOR}"
+
+
+@pytest.mark.parametrize("key,mode,calls", [
+    ("sk_test_x", "Stripe test-mode hold", 1), ("rk_test_x", "Stripe test-mode hold", 1),
+    ("sk_live_x", "simulated hold", 0), ("rk_live_x", "simulated hold", 0), ("junk", "simulated hold", 0),
+])
+def test_only_stripe_test_keys_are_used(monkeypatch, key, mode, calls):
+    import stripe
+    from types import SimpleNamespace
+
+    made = []
+    monkeypatch.setattr(stripe.PaymentIntent, "create", lambda **kw: made.append(kw) or
+                        SimpleNamespace(status="requires_capture", id="pi_x"))
+    monkeypatch.setenv("STRIPE_SECRET_KEY", key)
+    assert holds.place_hold(10)["mode"] == mode
+    assert len(made) == calls
+
+
+def test_claude_calls_stop_at_daily_limit(monkeypatch):
+    monkeypatch.setattr(llm, "DAILY_CALL_LIMIT", 2)
+    monkeypatch.setattr(llm, "_usage", {"day": None, "calls": 0})
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    made = []
+
+    class FakeClient:
+        def __init__(self, **kw):
+            self.messages = self
+
+        def create(self, **kw):
+            made.append(kw["messages"][0]["content"])
+            raise RuntimeError("offline")
+
+    monkeypatch.setattr(llm.anthropic, "Anthropic", FakeClient)
+    for _ in range(5):
+        assert llm.extract_quote("quote") == {}
+        llm.price_range("x" * 99999)
+    assert len(made) == 2 and max(map(len, made)) <= llm.MAX_PROMPT_CHARS
+    assert not llm.llm_available()

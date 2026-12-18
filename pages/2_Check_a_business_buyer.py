@@ -24,11 +24,16 @@ st.session_state.setdefault("b_preauth", False)
 
 def check():
     name = st.session_state["b_name"].strip()
+    st.session_state["b_unchecked"] = None
     if not name:
         st.session_state["b_result"] = None
         return
     today = date.today()
     company = sources.lookup_company(name, today)
+    if company.get("error"):  # a lookup that never happened says nothing about the company
+        st.session_state["b_result"] = None
+        st.session_state["b_unchecked"] = f"{name} was not scored. {company['error']}"
+        return
     order = {"order_value": float(st.session_state["b_value"] or 0),
              "deposit_pct": int(st.session_state["b_deposit"]),
              "card_preauth": bool(st.session_state["b_preauth"])}
@@ -72,6 +77,9 @@ with c2:
     st.checkbox("Card pre-authorisation offered", key="b_preauth")
 st.button("Check business", type="primary", on_click=check, width="stretch")
 
+if msg := st.session_state.get("b_unchecked"):
+    st.warning(msg)
+
 r = st.session_state.get("b_result")
 if r:
     prof, comp = r["profile"], r["company"]
@@ -81,8 +89,6 @@ if r:
         reg = comp.get("company_name") or "Not found on Companies House"
         num = f" · {comp['company_number']}" if comp.get("company_number") else ""
         ui.score_card(r["name"], prof, reg + num, ui.source_badge(comp))
-        if comp.get("error"):
-            st.caption(f"Note: {comp['error']}")
         ui.outcome_box("Recommended terms", prof["outcome"], prof["colour"])
     with right:
         ui.signal_table(prof)
@@ -94,8 +100,8 @@ if r:
               disabled=not st.session_state.get("b_consent"))
     if pid := st.session_state.get("b_pass"):
         st.markdown(f'<div class="tp-passid">{pid}</div>', unsafe_allow_html=True)
-        st.caption("Valid for 7 days. Share the ID or link with the supplier.")
+        st.caption("Valid for 7 days. Share the link with the supplier.")
         st.code(ui.pass_url(pid), language=None)
-        st.markdown(f"🔎 [Open pass {pid}](Trust_Pass?pass={pid})")
+        st.markdown(f"🔎 [Open pass {pid}]({ui.pass_path(pid)})")
 
 ui.footer()

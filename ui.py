@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import html
+import os
+from urllib.parse import urlsplit
 
 import streamlit as st
 from dotenv import load_dotenv
+
+import store
 
 load_dotenv()
 
@@ -24,9 +28,14 @@ CSS = """
 </style>"""
 
 
-def setup(title: str) -> None:
+def setup(title: str, link: str | None = None) -> None:
+    """link: visitor token from a pass link. Only the pass viewer passes one."""
     st.set_page_config(page_title=title, page_icon="\U0001F6E1️", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
+    st.session_state["tp_link"] = store.link_visitor(link)
+    if not os.getenv("CH_API_KEY", "").strip():
+        st.info("**Sample data.** Live Companies House lookups are off. "
+                "The demo companies and customers are fictional.")
 
 
 def badge(text: str) -> str:
@@ -62,10 +71,16 @@ def outcome_box(heading: str, text: str, colour: str) -> None:
 </div>""", unsafe_allow_html=True)
 
 
+def pass_path(pass_id: str) -> str:
+    return f"Trust_Pass?pass={pass_id}&v={store.visitor()}"
+
+
 def pass_url(pass_id: str) -> str:
-    import os
-    base = os.getenv("TRUSTPASS_BASE_URL", "").strip().rstrip("/") or "http://localhost:8501"
-    return f"{base}/Trust_Pass?pass={pass_id}"
+    base = os.getenv("TRUSTPASS_BASE_URL", "").strip().rstrip("/")
+    if not base:
+        here = urlsplit(st.context.url or "http://localhost:8501")
+        base = f"{here.scheme}://{here.netloc}"
+    return f"{base}/{pass_path(pass_id)}"
 
 
 def footer() -> None:

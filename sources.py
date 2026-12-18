@@ -78,8 +78,9 @@ def lookup_company(name: str, today: date | None = None) -> dict:
         return fixture
     api_key = os.getenv("CH_API_KEY", "").strip()
     if not api_key:
-        return _not_found(name, "demo", "CH_API_KEY not set")
+        return _not_found(name, "demo", "Live Companies House lookups are off, so only the "
+                          "fictional demo companies can be checked.")
     try:
         return _live_lookup(name, api_key)
     except (requests.RequestException, ValueError, KeyError) as e:
-        return _not_found(name, "demo", f"Companies House lookup failed: {type(e).__name__}")
+        return _not_found(name, "demo", f"Companies House lookup failed ({type(e).__name__}). Try again later.")
