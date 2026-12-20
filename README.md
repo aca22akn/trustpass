@@ -2,6 +2,8 @@
 
 Trust checks for both sides of an order.
 
+**Live demo:** https://trustpass-demo.streamlit.app (sample data, no sign-in. It may take a minute to wake up.)
+
 Small food businesses lose money in three common ways. Customers pre-order food and don't turn up. Fake suppliers ask for full payment up front, and purchase scams are the most common form of authorised push payment (APP) fraud in the UK. Businesses also extend pre-order or pay-later credit to other businesses without checking them, because they have no fraud or credit team. TrustPass gives each side of an order a score from 0 to 100, explains every point, and recommends what to do before money or goods move.
 
 ## What it does
